@@ -1,0 +1,510 @@
+---
+title: "MET CS 555 Term Project"
+author: "Sharmila Gopal"
+date: "2025-12-02"
+output:
+   html_document:
+    theme: cerulean
+    toc: true
+    toc_float: true
+    number_sections: true
+subtitle: "MET CS 555 Term Project Presentation (Prof. Alizadeh-Shabdiz, Fall 2025)"
+---
+
+```{r setup, include=FALSE}
+# Global chunk options
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+
+# Load tidyverse (includes ggplot2, dplyr, readr, etc.)
+library(tidyverse)
+```
+## Research Scenario & Research Questions
+
+Mobile app developers are constantly looking for ways to improve app quality and increase user satisfaction. One key question is whether certain app characteristics influence how users rate mobile applications in the Apple App Store. Understanding these relationships can provide insight into pricing strategy, development priorities, and market positioning.
+
+In this study, we focus on identifying factors that may be associated with **average user rating**. Specifically, we examine the effects of app price, size, category (genre), and number of user reviews.
+
+**Research Questions:**
+
+1. Is the overall average user rating of Apple App Store apps significantly different from 3.5 stars?
+2. Do free and paid apps differ in their average user ratings?
+3. Is there a relationship between app price and average user rating?
+4. Do average user ratings vary significantly across app genres?
+5. Can user ratings be predicted using app price, app size, and total number of reviews?
+
+To answer these questions, we apply statistical methods such as one-sample and two-sample t-tests, correlation analysis, ANOVA, and multiple linear regression.
+
+## Dataset Description
+
+**Dataset Source:**  
+The dataset comes from the Apple App Store and contains information about approximately 10,000 apps. It is publicly available on Kaggle: [Apple AppStore Apps Dataset](https://www.kaggle.com/datasets/gauthamp10/apple-appstore-apps).
+
+**Number of Observations:**  
+- Original dataset: ~10,000 apps  
+- Sampled dataset for analysis: 1,000 apps  
+
+**Variables Used for Analysis:**  
+
+| Variable | Description | Type |
+|----------|-------------|------|
+| `track_name` | Name of the app | Categorical (text) |
+| `Primary_Genre` | App category (e.g., Games, Utilities, Education) | Categorical |
+| `Average_User_Rating` | Average user rating (0–5 stars) | Continuous |
+| `Price` | App price in USD | Continuous |
+| `size_MB` | Size of the app in MB | Continuous |
+| `Reviews` | Total number of user reviews | Continuous |
+
+
+**Data Cleaning Steps:**  
+1. Removed rows with missing values in `user_rating`, `price`, `prime_genre`, `size_bytes`, or `rating_count_tot`.  
+2. Converted `size_bytes` to MB for easier interpretation.  
+3. Randomly sampled 1,000 observations to make analysis manageable and comply with project instructions.  
+
+```{r load-data, echo=FALSE, message=FALSE, warning=FALSE, results='hide', cache=TRUE}
+library(tidyverse)
+
+# Read CSV file
+full_data <- read.csv("apple_apps.csv")
+names(full_data)
+
+# Check column names
+colnames(full_data)
+
+# Count missing values in each column
+colSums(is.na(full_data))
+
+# Convert size from bytes to MB
+full_data$size_MB <- full_data$Size_Bytes / 1e6
+
+# Remove rows with missing values in key columns
+clean_data <- full_data %>%
+  filter(!is.na(Average_User_Rating), 
+         !is.na(Price), 
+         !is.na(Primary_Genre), 
+         !is.na(size_MB),
+         !is.na(Reviews))
+
+# Sample 1,000 rows for analysis
+set.seed(123)  # for reproducibility
+sample_data <- clean_data %>% sample_n(1000)
+
+# Save the cleaned and sampled data to CSV for submission
+write.csv(sample_data, "CS555_Cleaned_Data.csv", row.names = FALSE)
+```
+
+**Summary Statistics:**  
+```{r dataset-summary, echo=FALSE, cache=TRUE}
+summary(sample_data[, c("Average_User_Rating", "Price", "size_MB", "Reviews")])
+```
+## Statistical Methods
+
+To answer the research questions, we applied the following statistical methods:
+
+- **One-Sample Mean Test:** To test whether the average user rating differs from a benchmark value (3.5 stars) for all apps.  
+- **Two-Sample Mean Test (Welch t-test):** To evaluate whether free apps and paid apps have different average user ratings.  
+- **Correlation Analysis:** To examine the relationship between app price and average user rating.  
+- **One-Way ANOVA:** To test whether mean user ratings differ significantly across app genres.  
+- **Multiple Linear Regression:** To determine whether user rating can be predicted from app price, app size (MB), and number of reviews.
+
+All analyses were performed using R. Assumptions such as normality and homogeneity of variance were checked where appropriate.
+
+
+### One-Sample Mean Test
+
+**Goal:** Test if the average app rating is significantly different from 3.5 stars.
+
+**Method:** Performed a one-sample t-test in R to compare the sample mean of 1,000 apps (`Average_User_Rating`) to the hypothesized mean of 3.5.  
+The R function `t.test()` was used to calculate the t-statistic, p-value, and 95% confidence interval.
+
+```{r one-sample-t-test, echo=FALSE}
+# Perform one-sample t-test
+rating_test <- t.test(sample_data$Average_User_Rating, mu = 3.5)
+
+# Extract key numbers
+sample_mean <- mean(sample_data$Average_User_Rating)
+t_stat <- rating_test$statistic
+p_val <- rating_test$p.value
+ci_lower <- rating_test$conf.int[1]
+ci_upper <- rating_test$conf.int[2]
+
+# Print nicely
+cat("Sample Mean:", round(sample_mean, 3), "\n")
+cat("t-statistic:", round(t_stat, 2), "\n")
+cat("p-value:", signif(p_val, 3), "\n")
+cat("95% CI:", round(ci_lower, 3), "to", round(ci_upper, 3), "\n")
+```
+#### Interpretation
+
+- **Sample mean:** `r round(mean(sample_data$Average_User_Rating), 3)`  
+- **t-statistic:** `r round(rating_test$statistic, 2)`  
+  - **p-value:** `r signif(rating_test$p.value, 3)`
+- **95% confidence interval:** `r round(rating_test$conf.int[1], 3)` to `r round(rating_test$conf.int[2], 3)`  
+
+Since the p-value is less than 0.05, we **reject the null hypothesis**. This indicates that the average app rating in our sample is **significantly lower than 3.5 stars**.
+
+```{r one-sample-t-test-plot, echo=FALSE, cache=TRUE, message=FALSE, warning=FALSE}
+library(ggplot2)
+
+# Create a small dataset for plotting
+plot_data <- data.frame(
+Category = c("Sample Mean", "Benchmark 3.5"),
+Rating = c(mean(sample_data$Average_User_Rating), 3.5)
+)
+
+# Bar plot
+ggplot(plot_data, aes(x=Category, y=Rating, fill=Category)) +
+geom_bar(stat="identity", width=0.5) +
+ylim(0, 5) +
+labs(title="Sample Mean vs Benchmark Rating", y="Average Rating (0-5)", x="") +
+geom_text(aes(label=round(Rating,2)), vjust=-0.5, size=5) +
+theme_minimal() +
+theme(legend.position="none", text=element_text(size=12))
+```
+
+### Two-Sample Mean Test: Free vs. Paid Apps
+
+**Goal:**
+To determine whether free apps and paid apps differ significantly in their average user ratings.
+
+**Method:**
+We performed a **Welch Two-Sample t-test** in R to compare the mean `Average_User_Rating` of free apps (`Price = 0`) and paid apps (`Price > 0`). This test does not assume equal variances between groups.
+
+**Steps:**
+1. Split the dataset into two groups: free apps and paid apps.  
+2. Perform the Welch t-test using `t.test()` with `var.equal = FALSE`.  
+3. Report the t-statistic, degrees of freedom, p-value, 95% confidence interval, and the mean ratings for both groups.  
+
+**Research Question:**
+Do free apps and paid apps differ in their average user ratings?
+
+**Hypotheses:**
+- **Null Hypothesis (H₀):** The mean user rating for free apps is equal to the mean user rating for paid apps.  
+  \( \mu_{\text{free}} = \mu_{\text{paid}} \)
+
+- **Alternative Hypothesis (Hₐ):** The mean user rating for free apps is not equal to the mean user rating for paid apps.  
+  \( \mu_{\text{free}} \ne \mu_{\text{paid}} \)
+
+```{r two-sample-test, echo=FALSE, message=FALSE, warning=FALSE}
+# Create two groups
+free_apps  <- sample_data$Average_User_Rating[sample_data$Price == 0]
+paid_apps  <- sample_data$Average_User_Rating[sample_data$Price > 0]
+
+# Perform Welch Two-Sample t-test
+two_sample_test <- t.test(free_apps, 
+                          paid_apps, 
+                          alternative = "two.sided",
+                          var.equal = FALSE)
+
+# Create a summary table
+t_test_summary <- data.frame(
+  Group = c("Free Apps", "Paid Apps"),
+  Mean = c(mean(free_apps), mean(paid_apps)),
+  stringsAsFactors = FALSE
+)
+
+# Print summary
+cat("### Welch Two Sample t-test Results\n\n")
+cat("**t-statistic:**", round(two_sample_test$statistic, 3), "\n")
+cat("**Degrees of freedom:**", round(two_sample_test$parameter, 2), "\n")
+cat("**p-value:**", signif(two_sample_test$p.value, 3), "\n")
+cat("**95% Confidence Interval:**", round(two_sample_test$conf.int[1],3), "to", round(two_sample_test$conf.int[2],3), "\n\n")
+
+library(kableExtra)
+
+# Round numeric values for readability
+t_test_summary <- t_test_summary %>%
+  mutate(Mean = round(Mean, 2))
+
+# Display table wide and styled
+t_test_summary %>%
+  kable("html", caption = "Mean Ratings for Free vs Paid Apps") %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed", "responsive"),
+    full_width = TRUE,      # make table span page width
+    font_size = 14          # increase font size for readability
+  ) %>%
+  row_spec(0, bold = TRUE)  # bold header
+
+```
+#### Interpretation
+
+- **Average ratings:** Free apps = 1.76, Paid apps = 2.1.
+
+- **Statistical test:** The Welch two-sample t-test showed that the difference in mean ratings was not statistically significant (t(86) = -1.33, p = 0.187).
+
+- **Confidence interval:** The 95% confidence interval for the difference in means (free − paid) was -0.849 to 0.168, which includes zero.
+
+- **Hypothesis conclusion:** We fail to reject the null hypothesis. On average, free and paid apps received similar user ratings in our sample.
+
+- **Insight:** Charging a price for an app does not guarantee higher user satisfaction, at least in terms of average rating.
+
+
+```{r two-sample-boxplot, echo=FALSE, message=FALSE, warning=FALSE}
+ggplot(sample_data, aes(x = factor(Price == 0), y = Average_User_Rating, fill = factor(Price == 0))) +
+geom_boxplot() +
+scale_fill_manual(values = c("lightgreen", "tomato")) +  # choose your colors
+labs(
+title = "Distribution of Ratings: Free vs Paid Apps",
+x = "Free (TRUE = Free, FALSE = Paid)",
+y = "Average User Rating",
+fill = "App Type"
+) +
+theme_minimal() +
+theme(
+text = element_text(size=12),
+plot.title = element_text(face="bold", hjust=0.5)
+)
+```
+
+### Correlation Analysis: Price vs. Average User Rating
+
+**Goal:** Examine whether there is a linear relationship between app price and average user rating.
+
+**Method:** Pearson correlation and scatter plot with regression line.
+
+```{r price-rating-corr-plot, echo=FALSE}
+# Pearson correlation
+cor_test <- cor.test(sample_data$Price, sample_data$Average_User_Rating)
+
+cat("Correlation coefficient (r):", round(cor_test$estimate,3), "\n")
+cat("p-value:", signif(cor_test$p.value,3), "\n")
+
+# Scatter plot with regression line
+ggplot(sample_data, aes(x = Price, y = Average_User_Rating)) +
+  geom_point(alpha = 0.4, color = "steelblue", size = 1.5) +
+  geom_smooth(method = "lm", color = "tomato", se = FALSE) +
+  labs(
+    title = "Price vs Average User Rating",
+    x = "Price (USD)",
+    y = "Average User Rating"
+  ) +
+  theme_minimal(base_size = 12)
+```
+
+### Simple Linear Regression: Average User Rating vs Price
+
+**Goal:** Predict average user rating from one variable (`Price`).  
+This is an extension of correlation: correlation tells you the strength and direction of a relationship, while regression gives you a predictive equation.
+
+**Method:** We use simple linear regression (`lm()` in R) to model `Average_User_Rating` as a function of `Price`.
+
+
+```{r simple-linear-regression, echo=FALSE, message=FALSE, warning=FALSE}
+library(ggplot2)
+
+# Fit simple linear regression
+simple_model <- lm(Average_User_Rating ~ Price, data = sample_data)
+summary_model <- summary(simple_model)
+
+# Create a tidy table of coefficients
+coeff_table <- data.frame(
+Term = rownames(summary_model$coefficients),
+Estimate = round(summary_model$coefficients[,1], 3),
+`t value` = round(summary_model$coefficients[,3], 3),
+`Pr(>|t|)` = signif(summary_model$coefficients[,4], 3)
+)
+
+# Display table
+knitr::kable(coeff_table, caption = "Simple Linear Regression Coefficients: Average User Rating ~ Price")
+
+# Scatter plot with regression line
+ggplot(sample_data, aes(x = Price, y = Average_User_Rating)) +
+geom_point(alpha = 0.5, color = "blue") +
+geom_smooth(method = "lm", color = "tomato", se = TRUE) +
+labs(
+title = "Simple Linear Regression: Rating vs Price",
+x = "Price (USD)",
+y = "Average User Rating"
+) +
+theme_minimal()
+```
+
+#### Interpretation
+
+- **Slope:** `r round(coef(simple_model)[2], 3)`  
+  This indicates that for each $1 increase in price, the average user rating changes by approximately this amount.
+
+- **p-value:** `r signif(summary(simple_model)$coefficients[2,4], 3)`  
+  This tells whether the slope is statistically significant.
+
+- **R²:** `r round(summary(simple_model)$r.squared, 3)`  
+  This indicates the proportion of variation in `Average_User_Rating` explained by `Price` alone.
+
+### Multiple Linear Regression: Predicting User Rating
+
+**Goal:**  
+To determine whether average user rating can be predicted from multiple app characteristics. We include three predictors:  
+- `Price` (USD)  
+- `size_MB` (size of app in megabytes)  
+- `Reviews` (total number of user reviews)
+
+**Method:** 
+We fit a multiple linear regression model using the `lm()` function in R:
+
+\( \text{Average User Rating} = \beta_0 + \beta_1(\text{Price}) + \beta_2(\text{Size}) + \beta_3(\text{Reviews}) + \epsilon \)
+
+---
+
+```{r multiple-linear-regression, echo=FALSE, message=FALSE, warning=FALSE}
+# Fit multiple linear regression model
+multi_model <- lm(Average_User_Rating ~ Price + size_MB + Reviews, data = sample_data)
+
+# Model summary
+summary_multi <- summary(multi_model)
+
+# Create a coefficients table
+multi_coeff <- data.frame(
+  Term = rownames(summary_multi$coefficients),
+  Estimate = round(summary_multi$coefficients[, 1], 3),
+  `Std. Error` = round(summary_multi$coefficients[, 2], 3),
+  `t value` = round(summary_multi$coefficients[, 3], 3),
+  `Pr(>|t|)` = signif(summary_multi$coefficients[, 4], 3)
+)
+
+# Display coefficient table
+library(kableExtra)
+
+# Display Multiple Linear Regression Coefficients table with kableExtra styling
+multi_coeff %>%
+  kable("html", caption = "Multiple Linear Regression Coefficients") %>%
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed", "responsive"),
+    full_width = FALSE
+  ) %>%
+  row_spec(0, bold = TRUE)  # make header bold
+```
+#### Model Performance
+
+- **R²:** `r round(summary_multi$r.squared, 3)`
+- **Adjusted R²:** `r round(summary_multi$adj.r.squared, 3)`
+- **F-statistic p-value:** `r signif(summary_multi$fstatistic[1], 3)`
+
+The **Adjusted R²** indicates how much variation in average user rating is explained by the three predictors combined, adjusting for model complexity.
+
+---
+#### Multicollinearity Check (VIF)
+
+We check for multicollinearity among predictors using the **Variance Inflation Factor (VIF)**. High VIF values indicate that a predictor is highly correlated with other predictors, which can inflate standard errors.
+
+```{r vif-check, echo=FALSE, message=FALSE, warning=FALSE}
+library(car)
+# Calculate VIF for all predictors
+car::vif(multi_model)
+```
+**Interpretation:**  
+- VIF values greater than **5** suggest notable multicollinearity.  
+- VIF values greater than **10** indicate severe multicollinearity.
+
+#### Multiple Linear Regression Diagnostic Plots
+
+To check the assumptions of multiple linear regression (linearity, normality of residuals, homoscedasticity, and influential points), we use diagnostic plots:
+
+```{r multi-lin-reg-plots, echo=FALSE, message=FALSE, warning=FALSE}
+# Set up 2x2 plotting area
+par(mfrow = c(2, 2))
+
+# Generate diagnostic plots
+plot(multi_model)
+
+# Reset plotting area to default
+par(mfrow = c(1, 1))
+```
+
+#### Interpretation of Multiple Linear Regression Diagnostic Plots
+
+- **Residuals vs Fitted:** Check for linearity and equal variance (homoscedasticity). Patterns or curves indicate potential non-linearity or unequal variance.  
+- **Normal Q-Q:** Checks if residuals are approximately normally distributed. Points should lie roughly along the 45° reference line.  
+- **Scale-Location (Spread-Location):** Another check for homoscedasticity. A horizontal line with equally spread points indicates constant variance.  
+- **Residuals vs Leverage / Cook's Distance:** Identifies influential observations that may disproportionately affect the model. Points outside Cook's distance lines may need further investigation.
+
+### One-Way ANOVA: Average User Rating Across App Genres
+
+**Goal:**  
+The goal of this analysis is to determine whether the **average user rating** differs significantly among different app genres (`Primary_Genre`). This helps identify which types of apps tend to receive higher or lower ratings from users.
+
+**Method:**  
+- We perform a **one-way Analysis of Variance (ANOVA)** in R using the `aov()` function.  
+- The dependent variable is `Average_User_Rating` (continuous), and the independent variable is `Primary_Genre` (categorical).  
+
+**Hypotheses:**  
+- **Null hypothesis (H₀):** The mean user ratings are equal across all genres.  
+- **Alternative hypothesis (Hₐ):** At least one genre has a mean rating that differs from the others.  
+
+- If the ANOVA is significant (p < 0.05), we use **Tukey’s Honest Significant Difference (Tukey HSD) test** to identify which pairs of genres have significantly different ratings.  
+- Visualization is performed using a **boxplot** to show the distribution of ratings by genre.
+
+```{r One-way ANOVA, echo=FALSE, message=FALSE, warning=FALSE}
+library(dplyr)
+library(ggplot2)
+library(knitr)
+
+# 1. One-way ANOVA
+anova_genre <- aov(Average_User_Rating ~ Primary_Genre, data = sample_data)
+summary(anova_genre)  # ANOVA table showing F-test and p-value
+
+# 2. Tukey HSD post-hoc test (table of significant comparisons)
+tukey_results <- TukeyHSD(anova_genre)
+tukey_df <- as.data.frame(tukey_results$Primary_Genre)
+tukey_df$Comparison <- rownames(tukey_df)
+
+# Filter only significant results and round for readability
+significant_tukey <- tukey_df %>%
+filter(`p adj` < 0.05) %>%
+mutate(
+diff = round(diff, 2),
+lwr = round(lwr, 2),
+upr = round(upr, 2),
+`p adj` = round(`p adj`, 3)
+) %>%
+select(Comparison, diff, lwr, upr, `p adj`)
+
+# Display table
+library(kableExtra)
+
+significant_tukey %>%
+  kable("html", caption = "Significant Tukey HSD Pairwise Comparisons") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive"), full_width = FALSE)
+
+
+# 3. Boxplot of ratings by genre
+ggplot(sample_data, aes(x = Primary_Genre, y = Average_User_Rating)) +
+geom_boxplot(fill = "skyblue") +
+labs(
+title = "Distribution of Average User Ratings by App Genre",
+x = "App Genre",
+y = "Average User Rating"
+) +
+theme_minimal() +
+theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+### Interpretation of One-Way ANOVA and Tukey HSD Results
+
+- **One-Way ANOVA:** There is a significant difference in average user ratings among app genres (F(24, 975) = 2.13, p = 0.00127), so we reject the null hypothesis of equal means.  
+
+- **Tukey HSD:** Pairwise comparisons show that Music and Games generally have higher ratings than Business or Shopping. Positive `diff` values indicate the first genre is rated higher; negative values indicate the opposite.  
+
+- **Boxplot:** Confirms these patterns, showing higher medians for Music and Games, lower medians for Business and Shopping, and some genres with more variability in ratings.  
+
+**Overall Interpretation:** App genre significantly affects user ratings, highlighting which categories tend to receive higher or lower ratings.
+
+## Conclusion & Limitations
+
+### Conclusion
+Based on the analysis of 1,000 Apple App Store apps:
+
+1. **Average Ratings:** The overall average user rating is significantly lower than the benchmark of 3.5 stars.
+2. **Free vs Paid Apps:** No significant difference exists between free and paid apps in average ratings.
+3. **Price vs Rating:** Price shows a very weak relationship with user ratings and is not a strong predictor.
+4. **Multiple Predictors:** App size and number of reviews have some influence, but collectively, price, size, and reviews explain only a small portion of rating variation (Adjusted R² = `r round(summary_multi$adj.r.squared,3)`).
+5. **App Genre:** Ratings differ significantly across genres. Music and Games generally have higher ratings, while Business and Shopping tend to have lower ratings. Tukey HSD identified specific genre pairs with significant differences, and boxplots visually confirm these patterns.
+
+**Overall Insight:** App genre is the most influential factor among those studied. Developers can focus on features of higher-rated genres to improve apps in lower-rated categories.  
+
+### Limitations
+1. **Sample Size:** Only 1,000 apps were analyzed, which may not represent the full App Store.
+2. **Data Quality:** Ratings may include bias from fake or selective reviews.
+3. **Model Assumptions:** Regression and ANOVA assumptions (linearity, normality, homoscedasticity) may not be fully met.
+4. **Limited Predictors:** Other factors like UI, features, updates, or marketing were not included.
+5. **Temporal Variation:** Ratings change over time; this snapshot may not reflect long-term trends.
+
